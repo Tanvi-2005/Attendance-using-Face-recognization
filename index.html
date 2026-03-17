@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Attendance Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎓 Student Attendance Dashboard</h1>
+            <p class="date-display" id="currentDate"></p>
+        </header>
+
+        <!-- Face Recognition Section -->
+        <div class="face-recognition-section">
+            <div class="fr-tabs">
+                <button class="fr-tab active" onclick="showFRPanel('register')">📝 Register Student</button>
+                <button class="fr-tab" onclick="showFRPanel('identify')">📷 Mark Attendance</button>
+                <button class="fr-tab" onclick="showFRPanel('list')">👥 Registered Students</button>
+            </div>
+
+            <!-- Register Panel -->
+            <div id="registerPanel" class="fr-panel active">
+                <h3>Register New Student</h3>
+                <div class="fr-form">
+                    <input type="text" id="studentName" placeholder="Enter Student Name" required>
+                    <input type="text" id="studentRoll" placeholder="Enter Roll Number" required>
+                </div>
+                <div class="camera-container">
+                    <video id="registerVideo" autoplay playsinline></video>
+                    <canvas id="registerCanvas" style="display:none;"></canvas>
+                    <img id="registerPreview" style="display:none;" alt="Captured">
+                </div>
+                <div class="fr-buttons">
+                    <button class="btn-camera" onclick="startCamera('register')">📷 Start Camera</button>
+                    <button class="btn-capture" onclick="captureImage('register')">🔴 Capture</button>
+                    <button class="btn-register" onclick="registerStudent()">✅ Register</button>
+                </div>
+                <p class="fr-message" id="registerMessage"></p>
+            </div>
+
+            <!-- Identify Panel -->
+            <div id="identifyPanel" class="fr-panel">
+                <h3>Face Recognition Attendance</h3>
+                <p class="fr-info">Position your face in front of the camera. Attendance will be marked automatically.</p>
+                <div class="camera-container">
+                    <video id="identifyVideo" autoplay playsinline></video>
+                    <canvas id="identifyCanvas" style="display:none;"></canvas>
+                    <img id="identifyPreview" style="display:none;" alt="Captured">
+                    <div id="identifyResult" class="identify-result"></div>
+                </div>
+                <div class="fr-buttons">
+                    <button class="btn-camera" onclick="startCamera('identify')">📷 Start Camera</button>
+                    <button class="btn-capture" onclick="captureImage('identify')">🔴 Capture</button>
+                    <button class="btn-identify" onclick="identifyFace()">🔍 Identify & Mark</button>
+                </div>
+                <p class="fr-message" id="identifyMessage"></p>
+                <div id="lastIdentified" class="last-identified"></div>
+            </div>
+
+            <!-- Registered List Panel -->
+            <div id="listPanel" class="fr-panel">
+                <h3>Registered Students</h3>
+                <div id="registeredList" class="registered-list">
+                    <p>Loading...</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <div class="date-picker">
+                <label for="attendanceDate">Select Date:</label>
+                <input type="date" id="attendanceDate" name="attendanceDate">
+            </div>
+            <button class="btn-refresh" onclick="loadAttendance()">🔄 Refresh</button>
+        </div>
+
+        <div class="stats-container">
+            <div class="stat-card total">
+                <div class="stat-icon">👥</div>
+                <div class="stat-info">
+                    <h3>Total Students</h3>
+                    <p class="stat-number" id="totalStudents">0</p>
+                </div>
+            </div>
+            <div class="stat-card present">
+                <div class="stat-icon">✅</div>
+                <div class="stat-info">
+                    <h3>Present</h3>
+                    <p class="stat-number" id="presentCount">0</p>
+                </div>
+            </div>
+            <div class="stat-card absent">
+                <div class="stat-icon">❌</div>
+                <div class="stat-info">
+                    <h3>Absent</h3>
+                    <p class="stat-number" id="absentCount">0</p>
+                </div>
+            </div>
+            <div class="stat-card late">
+                <div class="stat-icon">⏰</div>
+                <div class="stat-info">
+                    <h3>Late</h3>
+                    <p class="stat-number" id="lateCount">0</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="attendance-table-container">
+            <table class="attendance-table">
+                <thead>
+                    <tr>
+                        <th>Roll No.</th>
+                        <th>Student Name</th>
+                        <th>Attendance Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="studentTableBody">
+                    {% for student in students %}
+                    <tr data-student-id="{{ student.id }}">
+                        <td>{{ student.roll_number }}</td>
+                        <td>{{ student.name }}</td>
+                        <td>
+                            <span class="status-badge" id="status-{{ student.id }}">Not Marked</span>
+                        </td>
+                        <td>
+                            <div class="action-buttons">
+                                <button class="btn-present" onclick="markAttendance({{ student.id }}, 'present')">Present</button>
+                                <button class="btn-absent" onclick="markAttendance({{ student.id }}, 'absent')">Absent</button>
+                                <button class="btn-late" onclick="markAttendance({{ student.id }}, 'late')">Late</button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="save-container">
+            <button class="btn-save" onclick="saveAttendance()">💾 Save Attendance</button>
+            <p class="save-message" id="saveMessage"></p>
+        </div>
+    </div>
+
+    <script>
+        // Set today's date as default
+        document.getElementById('attendanceDate').valueAsDate = new Date();
+        
+        // Display current date
+        const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+        document.getElementById('currentDate').textContent = new Date().toLocaleDateString('en-US', options);
+
+        // Store current attendance data
+        let currentAttendance = {};
+        let capturedImages = { register: null, identify: null };
+        let streams = { register: null, identify: null };
+
+        // Load attendance when page loads
+        window.onload = function() {
+            loadAttendance();
+            loadRegisteredStudents();
+        };
+
+        // Face Recognition Functions
+        function showFRPanel(panel) {
+            document.querySelectorAll('.fr-panel').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.fr-tab').forEach(t => t.classList.remove('active'));
+            
+            document.getElementById(panel + 'Panel').classList.add('active');
+            event.target.classList.add('active');
+            
+            if (panel === 'list') {
+                loadRegisteredStudents();
+            }
+        }
+
+        async function startCamera(mode) {
+            const video = document.getElementById(mode + 'Video');
+            
+            // Check if browser supports camera API
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showMessage(mode + 'Message', 'Your browser does not support camera access. Please use Chrome, Edge, or Firefox.', 'error');
+                return;
+            }
+            
+            if (streams[mode]) {
+                streams[mode].getTracks().forEach(track => track.stop());
+            }
+            
+            try {
+                // Request camera with more options
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        width: { ideal: 320 },
+                        height: { ideal: 240 },
+                        facingMode: "user"
+                    },
+                    audio: false
+                });
+                streams[mode] = stream;
+                video.srcObject = stream;
+                video.style.display = 'block';
+                document.getElementById(mode + 'Preview').style.display = 'none';
+                capturedImages[mode] = null;
+                showMessage(mode + 'Message', 'Camera started! Position your face in the frame.', 'success');
+            } catch(err) {
+                console.error('Camera error:', err);
+                let errorMsg = 'Error accessing camera: ';
+                if (err.name === 'NotAllowedError') {
+                    errorMsg += 'Camera access denied. Please allow camera permission in your browser settings.';
+                } else if (err.name === 'NotFoundError') {
+                    errorMsg += 'No camera found. Please connect a camera and try again.';
+                } else if (err.name === 'NotReadableError') {
+                    errorMsg += 'Camera is in use by another application.';
+                } else if (err.name === 'NotSupportedError') {
+                    errorMsg += 'Camera not supported. Please use HTTPS or localhost.';
+                } else {
+                    errorMsg += err.message;
+                }
+                showMessage(mode + 'Message', errorMsg, 'error');
+            }
+        }
+
+        function captureImage(mode) {
+            const video = document.getElementById(mode + 'Video');
+            const canvas = document.getElementById(mode + 'Canvas');
+            const preview = document.getElementById(mode + 'Preview');
+            
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0);
+            
+            capturedImages[mode] = canvas.toDataURL('image/jpeg');
+            
+            preview.src = capturedImages[mode];
+            preview.style.display = 'block';
+            video.style.display = 'none';
+        }
+
+        function registerStudent() {
+            const name = document.getElementById('studentName').value.trim();
+            const roll = document.getElementById('studentRoll').value.trim();
+            const image = capturedImages.register;
+            
+            if (!name || !roll) {
+                showMessage('registerMessage', 'Please enter name and roll number', 'error');
+                return;
+            }
+            
+            if (!image) {
+                showMessage('registerMessage', 'Please capture a photo first', 'error');
+                return;
+            }
+            
+            showMessage('registerMessage', 'Registering...', 'info');
+            
+            fetch('/api/face/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: name, roll_number: roll, image: image })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showMessage('registerMessage', data.message, 'success');
+                    document.getElementById('studentName').value = '';
+                    document.getElementById('studentRoll').value = '';
+                    capturedImages.register = null;
+                    document.getElementById('registerPreview').style.display = 'none';
+                    loadRegisteredStudents();
+                } else {
+                    showMessage('registerMessage', data.message, 'error');
+                }
+            })
+            .catch(err => {
+                showMessage('registerMessage', 'Error: ' + err.message, 'error');
+            });
+        }
+
+        function identifyFace() {
+            const image = capturedImages.identify;
+            const date = document.getElementById('attendanceDate').value;
+            
+            if (!image) {
+                showMessage('identifyMessage', 'Please capture a photo first', 'error');
+                return;
+            }
+            
+            showMessage('identifyMessage', 'Identifying...', 'info');
+            
+            fetch('/api/face/identify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: image, date: date })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.identified) {
+                    showMessage('identifyMessage', data.message, 'success');
+                    document.getElementById('lastIdentified').innerHTML = 
+                        `<div class="identified-student">
+                            <span class="check">✓</span>
+                            <strong>${data.student.name}</strong> (${data.student.roll_number})
+                        </div>`;
+                    loadAttendance();
+                } else {
+                    showMessage('identifyMessage', data.message, 'error');
+                }
+            })
+            .catch(err => {
+                showMessage('identifyMessage', 'Error: ' + err.message, 'error');
+            });
+        }
+
+        function loadRegisteredStudents() {
+            fetch('/api/face/registered')
+                .then(res => res.json())
+                .then(data => {
+                    const list = document.getElementById('registeredList');
+                    if (data.total === 0) {
+                        list.innerHTML = '<p>No students registered yet.</p>';
+                    } else {
+                        list.innerHTML = data.students.map(s => 
+                            `<div class="registered-item">
+                                <span class="reg-name">${s.name}</span>
+                                <span class="reg-roll">${s.roll_number}</span>
+                            </div>`
+                        ).join('');
+                    }
+                })
+                .catch(err => {
+                    document.getElementById('registeredList').innerHTML = '<p>Error loading students</p>';
+                });
+        }
+
+        function showMessage(elementId, message, type) {
+            const el = document.getElementById(elementId);
+            el.textContent = message;
+            el.className = 'fr-message ' + type;
+        }
+
+        // Attendance Functions
+        function loadAttendance() {
+            const date = document.getElementById('attendanceDate').value;
+            
+            fetch(`/api/attendance?date=${date}`)
+                .then(response => response.json())
+                .then(data => {
+                    currentAttendance = data;
+                    updateTable();
+                    updateStats();
+                })
+                .catch(error => console.error('Error loading attendance:', error));
+        }
+
+        function updateTable() {
+            const students = {{ students|tojson }};
+            
+            students.forEach(student => {
+                const statusBadge = document.getElementById(`status-${student.id}`);
+                const status = currentAttendance[student.id];
+                
+                if (status) {
+                    statusBadge.textContent = capitalizeFirst(status);
+                    statusBadge.className = `status-badge ${status}`;
+                } else {
+                    statusBadge.textContent = 'Not Marked';
+                    statusBadge.className = 'status-badge';
+                }
+            });
+        }
+
+        function markAttendance(studentId, status) {
+            currentAttendance[studentId] = status;
+            updateTable();
+            updateStats();
+        }
+
+        function updateStats() {
+            const students = {{ students|tojson }};
+            const total = students.length;
+            
+            let present = 0, absent = 0, late = 0;
+            
+            Object.values(currentAttendance).forEach(status => {
+                if (status === 'present') present++;
+                else if (status === 'absent') absent++;
+                else if (status === 'late') late++;
+            });
+            
+            document.getElementById('totalStudents').textContent = total;
+            document.getElementById('presentCount').textContent = present;
+            document.getElementById('absentCount').textContent = absent;
+            document.getElementById('lateCount').textContent = late;
+        }
+
+        function saveAttendance() {
+            const date = document.getElementById('attendanceDate').value;
+            
+            fetch('/api/attendance', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    date: date,
+                    attendance: currentAttendance
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                const messageEl = document.getElementById('saveMessage');
+                messageEl.textContent = data.message;
+                messageEl.className = 'save-message success';
+                setTimeout(() => {
+                    messageEl.textContent = '';
+                    messageEl.className = 'save-message';
+                }, 3000);
+            })
+            .catch(error => {
+                const messageEl = document.getElementById('saveMessage');
+                messageEl.textContent = 'Error saving attendance!';
+                messageEl.className = 'save-message error';
+            });
+        }
+
+        function capitalizeFirst(str) {
+            return str.charAt(0).toUpperCase() + str.slice(1);
+        }
+
+        document.getElementById('attendanceDate').addEventListener('change', loadAttendance);
+    </script>
+</body>
+</html>
